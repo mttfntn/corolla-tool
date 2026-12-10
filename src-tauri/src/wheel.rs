@@ -12,7 +12,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+#[cfg(target_os = "macos")]
+use tauri::LogicalPosition;
+#[cfg(not(target_os = "macos"))]
+use tauri::PhysicalPosition;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 /// Logical pixels. The window is 640 wide, so nothing may reach past 320.
 const BASE_ORBIT: f64 = 165.0;
@@ -22,6 +26,9 @@ const LIMIT: f64 = 296.0;
 const GAP: f64 = 10.0;
 /// A drop this near a circle still counts: wrists aren't exact.
 const HIT_MARGIN: f64 = 10.0;
+/// Tauri types a drag's position as physical pixels, but on macOS the numbers it
+/// passes on are points (wry's AppKit code), which differ on a Retina screen.
+const DRAG_IN_POINTS: bool = cfg!(target_os = "macos");
 /// How long after button-up a drop may still arrive before giving up.
 const DROP_GRACE: Duration = Duration::from_millis(400);
 
@@ -191,7 +198,7 @@ impl Controller {
         let _ = self.app.emit("wheel:open", payload);
     }
 
-    /// `x` and `y` are physical pixels relative to the window.
+    /// `x` and `y` are relative to the window, in the units of `DRAG_IN_POINTS`.
     pub fn on_drag_over(&self, x: f64, y: f64) {
         let Some(over) = self.circle_at(x, y) else { return };
         let changed = {
@@ -251,8 +258,8 @@ impl Controller {
         let w = self.window()?;
         let scale = w.scale_factor().ok()?;
         let size = w.outer_size().ok()?;
-        let dx = (x - size.width as f64 / 2.0) / scale;
-        let dy = (y - size.height as f64 / 2.0) / scale;
+        let dx = from_centre(x, size.width, scale, DRAG_IN_POINTS);
+        let dy = from_centre(y, size.height, scale, DRAG_IN_POINTS);
         let hit = ring.hit(dx, dy);
         let phase = self.phase.lock().unwrap();
         let Phase::Open { items, .. } = &*phase else { return None };
@@ -291,14 +298,33 @@ impl Controller {
     }
 }
 
-/// Centres the window on the cursor, kept inside the cursor's monitor.
+/// How far a drag position is from the window's middle along one side, in logical
+/// pixels. `length` is that side in physical pixels.
+fn from_centre(position: f64, length: u32, scale: f64, in_points: bool) -> f64 {
+    let logical = if in_points { position } else { position / scale };
+    logical - length as f64 / scale / 2.0
+}
+
+/// Centres the window on the cursor, kept inside the cursor's monitor. All in
+/// points, as macOS counts them: gesture::sample and the monitor lookup use
+/// points, while Tauri gives each monitor in that monitor's own pixels.
+#[cfg(target_os = "macos")]
 fn place_centered(w: &WebviewWindow, cursor_x: i32, cursor_y: i32) {
-    #[cfg(target_os = "macos")]
-    let (cursor_x, cursor_y) = {
-        // gesture::sample reports points on macOS.
-        let scale = w.scale_factor().unwrap_or(1.0);
-        ((cursor_x as f64 * scale) as i32, (cursor_y as f64 * scale) as i32)
-    };
+    let (Ok(size), Ok(scale)) = (w.outer_size(), w.scale_factor()) else { return };
+    let size = size.to_logical::<f64>(scale);
+    let (mut x, mut y) = (cursor_x as f64 - size.width / 2.0, cursor_y as f64 - size.height / 2.0);
+    if let Ok(Some(monitor)) = w.monitor_from_point(cursor_x as f64, cursor_y as f64) {
+        let start = monitor.position().to_logical::<f64>(monitor.scale_factor());
+        let area = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        x = x.clamp(start.x, (start.x + area.width - size.width).max(start.x));
+        y = y.clamp(start.y, (start.y + area.height - size.height).max(start.y));
+    }
+    let _ = w.set_position(LogicalPosition::new(x, y));
+}
+
+/// Centres the window on the cursor, kept inside the cursor's monitor.
+#[cfg(not(target_os = "macos"))]
+fn place_centered(w: &WebviewWindow, cursor_x: i32, cursor_y: i32) {
     // Twice: crossing onto a monitor with another DPI changes the window size.
     for _ in 0..2 {
         let Ok(size) = w.outer_size() else { return };
