@@ -57,6 +57,9 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
 - `picture_ok` (engines/mod.rs) must follow `images.rs`'s engine choice: ImageMagick for all;
   without it, sips for `SIPS_FORMATS` pairs, FFmpeg otherwise; PDF pages are JPEGs; SVG is drawn
   to PNG first.
+- Drag positions: on macOS Tauri's `PhysicalPosition` really holds points (wry), so `wheel.rs`
+  doesn't divide it by the scale (`DRAG_IN_POINTS`); `monitor_from_point` also takes points
+  there. Recheck both when updating Tauri: wrong units pick the wrong circle on Retina.
 - macOS GUI apps don't get the shell's PATH; keep Homebrew dirs in `EXTRA_DIRS`.
 - Every bundled engine: license copied into `binaries/<os>/licenses` by its fetch script, a row
   in `THIRD-PARTY-NOTICES.md`, a name in `tools/check_package.py`.
@@ -97,6 +100,8 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
   Finder's PATH, found its engines and Homebrew's FFmpeg.
 - Not verified here: the Windows build and engines (CI runs them), the macOS gesture by hand,
   FreeCAD on macOS.
+
+Since then, 0.3.1: 123 unit tests; the wheel's hover tried by hand on a Retina Mac.
 
 ## Release checklist
 

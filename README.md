@@ -1,7 +1,7 @@
 # Corolla
 
 [![Platforms](https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20macOS%2013%2B-555)](#download)
-[![Release](https://img.shields.io/badge/release-v0.3.0-blue)](https://github.com/mttfntn/corolla-tool/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.3.1-blue)](https://github.com/mttfntn/corolla-tool/releases/latest)
 [![Tests](https://github.com/mttfntn/corolla-tool/actions/workflows/tests.yml/badge.svg)](https://github.com/mttfntn/corolla-tool/actions/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Language](https://img.shields.io/badge/language-Rust-DEA584)](src-tauri/src/main.rs)
