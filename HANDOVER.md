@@ -111,7 +111,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-Expected: `122 passed; 0 failed; 22 ignored` (or more), and no clippy warnings.
+Expected: `123 passed; 0 failed; 22 ignored` (or more), and no clippy warnings.
 
 The engine tests need the engines (`scripts/fetch-engines.*` first):
 
@@ -234,6 +234,9 @@ exact origin isn't recorded.
   first start; the README says how to get past them. The Mac app is signed ad hoc as a whole
   (`signingIdentity: "-"`), which is what makes "Open Anyway" possible: with only the linker's
   signature, macOS calls a downloaded app damaged.
+- **Drag positions on macOS are points,** although Tauri calls them physical pixels, so `wheel.rs`
+  must not divide them by the screen's scale (`DRAG_IN_POINTS`). Check this again after
+  updating Tauri.
 - **macOS finds Homebrew tools itself.** An app opened from the Finder doesn't get the shell's
   PATH, so `engines/mod.rs` also searches `/opt/homebrew/bin` and `/usr/local/bin`.
 - **FFmpeg builds differ.** Homebrew's has no `libvorbis`, `libwebp` or `libaom-av1`; the
@@ -262,9 +265,9 @@ exact origin isn't recorded.
 
 The user-facing ones are in the README ("Known limits", "macOS: what to install"). Also:
 
-- The macOS Cmd+drag gesture, the Settings window and the tray on macOS have not been tried by
-  hand yet: the code builds and starts, finds its engines, and the conversions are tested, but
-  nobody has dragged a file in the Finder with it yet.
+- The macOS wheel was tried by hand on a Retina screen in 0.3.1 (0.3.0 read the cursor's position
+  in the wrong units and picked the wrong circle). Not tried: a Mac with several screens, and
+  the Settings window and the tray.
 - FreeCAD and FontForge on macOS are found at the paths in `step::find_freecad` and
   `fonts::find_fontforge`; the FontForge one is checked by CI (Homebrew), the FreeCAD one isn't.
 - On a Mac without ImageMagick, `CMPRSS` on PNG and BMP rarely makes them smaller (only
