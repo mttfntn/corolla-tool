@@ -370,6 +370,34 @@ fn items_for(app: &AppHandle, paths: &[PathBuf]) -> Vec<Item> {
 mod tests {
     use super::*;
 
+    /// The circle found when the cursor is exactly on each circle, for a 640-point
+    /// wheel on a screen with this scale.
+    fn found_under_cursor(count: usize, scale: f64, in_points: bool) -> Vec<Option<usize>> {
+        let ring = ring(count);
+        let side = (640.0 * scale) as u32;
+        // What the system reports: points on macOS, pixels elsewhere.
+        let reported = |offset: f64| (320.0 + offset) * if DRAG_IN_POINTS { 1.0 } else { scale };
+        (0..count)
+            .map(|i| {
+                let (x, y) = ring.centre(i);
+                ring.hit(
+                    from_centre(reported(x), side, scale, in_points),
+                    from_centre(reported(y), side, scale, in_points),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_circle_under_the_cursor_is_the_one_found_at_every_screen_scale() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for count in 1..=16 {
+                let expected: Vec<_> = (0..count).map(Some).collect();
+                assert_eq!(found_under_cursor(count, scale, DRAG_IN_POINTS), expected, "{count} at {scale}x");
+            }
+        }
+    }
+
     #[test]
     fn a_few_circles_keep_the_mockups_spacing() {
         let few = ring(7);
