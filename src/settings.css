@@ -99,6 +99,7 @@ input[type="text"], input:not([type]), input[type="number"] {
 }
 input[type="range"] { display: block; width: 260px; margin-top: 6px; accent-color: var(--text); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--text); width: 16px; height: 16px; margin: 0; }
+#mcp-command { flex: 1; max-width: none; margin-top: 0; }
 .value { color: var(--soft); }
 fieldset { border: 0; padding: 0; margin: 12px 0; }
 legend { padding: 0; }

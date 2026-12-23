@@ -68,6 +68,7 @@ impl Settings {
             let taken = |id: &str, seen: &[String]| {
                 id.is_empty()
                     || id == "combine"
+                    || id == tools::INFO
                     || crate::formats::matrix().formats.contains_key(id)
                     || seen.iter().any(|s| s == id)
             };
@@ -180,6 +181,12 @@ pub fn catalog(family: String, store: State<Arc<Store>>, tools_found: State<Arc<
 #[tauri::command]
 pub fn ring_for(count: usize) -> Ring {
     wheel::ring(count)
+}
+
+/// Settings window: this program's path, for connecting an assistant to it.
+#[tauri::command]
+pub fn program_path() -> String {
+    std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
 }
 
 /// Settings window: whether Corolla starts at login.

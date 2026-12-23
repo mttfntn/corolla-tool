@@ -4,6 +4,7 @@ mod engines;
 mod formats;
 mod gesture;
 mod logfile;
+mod mcp;
 mod output;
 mod queue;
 mod settings;
@@ -27,6 +28,15 @@ fn engine_folders(resources: Option<PathBuf>) -> Vec<PathBuf> {
         folders.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries").join(os));
     }
     folders
+}
+
+/// `corolla --mcp`: no window or tray, only the engines, for an AI assistant.
+fn serve_mcp() {
+    // Where Tauri puts resources: beside the program, or Contents/Resources on macOS.
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from));
+    let resources = if cfg!(target_os = "macos") { beside.map(|dir| dir.join("../Resources")) } else { beside };
+    let tools = engines::Tools::locate(&engine_folders(resources));
+    mcp::serve(std::io::stdin().lock(), std::io::stdout(), tools);
 }
 
 /// "Converted 3 files to JPG", "Compressed 3 files", and so on.
@@ -78,6 +88,9 @@ fn plural(count: usize) -> String {
 }
 
 fn main() {
+    if std::env::args().skip(1).any(|a| a == "--mcp") {
+        return serve_mcp();
+    }
     tauri::Builder::default()
         // Opening the app again while it's running is how you'd look for its settings.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::open_settings(app)))
@@ -90,6 +103,7 @@ fn main() {
             settings::save_settings,
             settings::catalog,
             settings::ring_for,
+            settings::program_path,
             settings::get_login,
             settings::set_login,
             wheel::wheel_click,
