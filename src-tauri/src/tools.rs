@@ -97,6 +97,9 @@ impl Action {
     }
 }
 
+/// The circle that shows a video's properties instead of converting it.
+pub const INFO: &str = "info";
+
 /// One circle on the wheel.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Item {
@@ -105,6 +108,7 @@ pub struct Item {
     pub line2: String,
     /// Every dragged file already has this format.
     pub disabled: bool,
+    /// None for a greyed-out circle and for INFO, which queue nothing.
     #[serde(skip)]
     pub action: Option<Action>,
 }
@@ -131,6 +135,10 @@ fn tool_item(tool: &CustomTool) -> Item {
             suffix: tool.suffix(),
         }),
     }
+}
+
+fn info_item() -> Item {
+    Item { id: INFO.into(), line1: "INFO".into(), line2: String::new(), disabled: false, action: None }
 }
 
 /// STEP and mesh formats share one arrangement in Settings.
@@ -162,6 +170,7 @@ pub fn offer(
     can_convert: &dyn Fn(&str, &str) -> bool,
     can_process: &dyn Fn(&str, &Op) -> bool,
     can_combine: &dyn Fn(&[String]) -> bool,
+    can_inspect: bool,
 ) -> Vec<Item> {
     let Some(first) = formats_in_drag.first() else { return Vec::new() };
     let mut items: Vec<Item> = formats::common_targets(formats_in_drag, can_convert)
@@ -185,6 +194,11 @@ pub fn offer(
         if fits {
             items.push(tool_item(tool));
         }
+    }
+
+    // The properties are one clip's, so there's no circle for several.
+    if can_inspect && formats_in_drag.len() == 1 && family_of(first) == Some("video") {
+        items.push(info_item());
     }
 
     let key = family_of(first).map(layout_key).unwrap_or_default();
@@ -250,6 +264,9 @@ pub fn catalog(family: &str, custom: &[CustomTool], layout: &Layout) -> Vec<Item
             items.push(tool_item(tool));
         }
     }
+    if family == "video" {
+        items.push(info_item());
+    }
     arrange(&mut items, layout.get(family), true);
     items
 }
@@ -299,7 +316,7 @@ mod tests {
     }
 
     fn show(items: &[&str], layout: &Layout) -> Vec<Item> {
-        offer(&v(items), &default_tools(), layout, &|_, _| true, &|_, _| true, &|_| true)
+        offer(&v(items), &default_tools(), layout, &|_, _| true, &|_, _| true, &|_| true, true)
     }
 
     fn ids(items: &[Item]) -> Vec<&str> {
@@ -355,6 +372,16 @@ mod tests {
     }
 
     #[test]
+    fn info_is_for_one_video_at_a_time() {
+        let one = show(&["mp4"], &Layout::new());
+        let info = one.iter().find(|i| i.id == INFO).unwrap();
+        assert!(!info.disabled && info.action.is_none(), "usable, but queues nothing");
+        assert!(!ids(&show(&["mp4", "mov"], &Layout::new())).contains(&INFO));
+        assert!(!ids(&show(&["png"], &Layout::new())).contains(&INFO));
+        assert!(ids(&catalog("video", &[], &Layout::new())).contains(&INFO), "can be moved or hidden");
+    }
+
+    #[test]
     fn unsupported_format_loses_the_tool() {
         let items = offer(
             &v(&["svg"]),
@@ -363,6 +390,7 @@ mod tests {
             &|_, _| true,
             &|format, _| format != "svg",
             &|_| true,
+            true,
         );
         assert!(!ids(&items).contains(&"cmprss"));
     }

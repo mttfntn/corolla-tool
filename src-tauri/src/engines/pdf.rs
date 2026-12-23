@@ -4,6 +4,7 @@ use super::{docx, require_output, run_tool, Run};
 use pdfium_render::prelude::*;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 /// PDFium is not safe to use from two threads at once.
@@ -32,6 +33,10 @@ fn render_pages(run: &Run, document: &PdfDocument) -> Result<(), String> {
     let count = document.pages().len();
     let config = PdfRenderConfig::new().set_target_width(RENDER_EDGE).set_maximum_height(RENDER_EDGE);
     for (i, page) in document.pages().iter().enumerate() {
+        if run.cancel.load(Ordering::SeqCst) {
+            return Err("Cancelled".into());
+        }
+        run.reporter.set(i as f64 / count.max(1) as f64);
         let picture = page
             .render_with_config(&config)
             .map_err(|e| format!("Can't render page {}: {e}", i + 1))?

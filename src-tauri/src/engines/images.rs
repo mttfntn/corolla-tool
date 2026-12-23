@@ -6,7 +6,7 @@ use crate::tools::Op;
 use std::cmp::Ordering;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 
 fn jpeg_quality(quality: Quality) -> &'static str {
@@ -70,7 +70,7 @@ fn holds_linear_light(run: &Run, source: &Path, format: &str) -> bool {
         "exr" | "hdr" => true,
         "tiff" => run.tools.magick.as_ref().is_some_and(|magick| {
             let mut command = Command::new(magick);
-            command.args(["identify", "-format", "%z"]).arg(format!("{}[0]", source.display()));
+            command.args(["identify", "-format", "%z"]).arg(format!("{}[0]", source.display())).stdin(Stdio::null());
             hide_console(&mut command);
             command.output().is_ok_and(|result| String::from_utf8_lossy(&result.stdout).trim() == "32")
         }),
@@ -497,7 +497,7 @@ fn frame_index(run: &Run, source: &Path, format: &str) -> usize {
     }
     let Some(magick) = &run.tools.magick else { return 0 };
     let mut command = Command::new(magick);
-    command.args(["identify", "-format", "%w\\n"]).arg(source);
+    command.args(["identify", "-format", "%w\\n"]).arg(source).stdin(Stdio::null());
     hide_console(&mut command);
     let Ok(result) = command.output() else { return 0 };
     String::from_utf8_lossy(&result.stdout)

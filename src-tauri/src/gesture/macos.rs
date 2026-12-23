@@ -15,10 +15,12 @@ const COMBINED_SESSION_STATE: i32 = 0;
 const LEFT_BUTTON: u32 = 0;
 /// The Command key. Mac uses Cmd+drag, where Windows uses Ctrl+drag.
 const FLAG_COMMAND: u64 = 0x0010_0000;
+const KEY_ESCAPE: u16 = 53;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
     fn CGEventSourceFlagsState(state: i32) -> u64;
     fn CGEventCreate(source: *const c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
@@ -45,6 +47,7 @@ pub fn sample() -> Sample {
         Sample {
             left: CGEventSourceButtonState(COMBINED_SESSION_STATE, LEFT_BUTTON),
             ctrl: CGEventSourceFlagsState(COMBINED_SESSION_STATE) & FLAG_COMMAND != 0,
+            escape: CGEventSourceKeyState(COMBINED_SESSION_STATE, KEY_ESCAPE),
             x: x as i32,
             y: y as i32,
         }

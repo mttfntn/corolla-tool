@@ -32,6 +32,7 @@ const FOLLOW_DISTANCE: i64 = 16;
 pub struct Sample {
     pub left: bool,
     pub ctrl: bool,
+    pub escape: bool,
     pub x: i32,
     pub y: i32,
 }
@@ -138,7 +139,7 @@ mod tests {
     use super::*;
 
     fn s(left: bool, ctrl: bool, x: i32, y: i32) -> Sample {
-        Sample { left, ctrl, x, y }
+        Sample { left, ctrl, escape: false, x, y }
     }
 
     fn fresh() -> Detector {
