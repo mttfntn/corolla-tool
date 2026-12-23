@@ -1,10 +1,10 @@
 //! Windows: reads the primary mouse button (the right one when the buttons are
-//! swapped), the Ctrl key and the cursor position, for the Ctrl+drag gesture.
+//! swapped), the Ctrl and Esc keys and the cursor position, for the Ctrl+drag gesture.
 
 use super::Sample;
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_RBUTTON,
+    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_SWAPBUTTON};
 
@@ -18,5 +18,5 @@ pub fn sample() -> Sample {
     unsafe { GetCursorPos(&mut p) };
     // GetAsyncKeyState reports physical buttons, so honour left-handed setups.
     let primary = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
-    Sample { left: down(primary), ctrl: down(VK_CONTROL), x: p.x, y: p.y }
+    Sample { left: down(primary), ctrl: down(VK_CONTROL), escape: down(VK_ESCAPE), x: p.x, y: p.y }
 }

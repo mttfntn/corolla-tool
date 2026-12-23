@@ -3,10 +3,10 @@
 //! `phase`, because window calls from the gesture thread wait on the main
 //! thread, which may itself be waiting for `phase` in a drag event.
 
-use crate::gesture::Signal;
+use crate::gesture::{Sample, Signal};
 use crate::settings::Store;
 use crate::tools::{self, Item};
-use crate::{engines, formats, queue::Queue};
+use crate::{engines, engines::inspect, formats, queue::Progress, queue::Queue};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -29,6 +29,13 @@ const HIT_MARGIN: f64 = 10.0;
 /// Tauri types a drag's position as physical pixels, but on macOS the numbers it
 /// passes on are points (wry's AppKit code), which differ on a Retina screen.
 const DRAG_IN_POINTS: bool = cfg!(target_os = "macos");
+/// The disc shown while converting. Esc stops the work when the cursor is on it,
+/// so an Esc meant for another app can't throw away a long conversion.
+const BUSY_DISC: f64 = 132.0;
+/// The button in its middle, with some room around it.
+const HUB_HIT: f64 = 34.0;
+/// Width and height of the properties panel once it's been dropped on.
+const PANEL: (f64, f64) = (400.0, 280.0);
 /// How long after button-up a drop may still arrive before giving up.
 const DROP_GRACE: Duration = Duration::from_millis(400);
 
@@ -76,7 +83,10 @@ enum Phase {
     Hidden,
     /// Invisible window under the cursor, waiting to learn if files are dragged.
     Catching,
-    Open { items: Vec<Item>, ring: Ring, hover: Option<usize> },
+    /// `video` is the clip INFO would describe.
+    Open { items: Vec<Item>, ring: Ring, hover: Option<usize>, video: Option<PathBuf> },
+    /// The properties panel stays until it's clicked or Esc is pressed.
+    Info,
 }
 
 #[derive(Serialize, Clone)]
@@ -96,11 +106,34 @@ struct OpenPayload {
     total_bytes: u64,
 }
 
+#[derive(Serialize, Clone)]
+struct ProgressPayload {
+    #[serde(flatten)]
+    progress: Progress,
+    disc: f64,
+}
+
+#[derive(Serialize, Clone)]
+struct InfoPayload {
+    title: String,
+    rows: Vec<(&'static str, String)>,
+}
+
 pub struct Controller {
     app: AppHandle,
     phase: Mutex<Phase>,
     /// Bumped whenever the wheel opens or closes, so stale timers do nothing.
     generation: AtomicU64,
+    /// Bumped when the properties being read are no longer wanted.
+    info: AtomicU64,
+    info_started: AtomicBool,
+    /// The window is showing progress.
+    busy: AtomicBool,
+    /// While busy, the cursor is on the disc.
+    near: AtomicBool,
+    /// The window takes clicks instead of letting them through.
+    clickable: AtomicBool,
+    escape_held: AtomicBool,
     pub enabled: AtomicBool,
 }
 
@@ -111,6 +144,12 @@ impl Controller {
             app,
             phase: Mutex::new(Phase::Hidden),
             generation: AtomicU64::new(0),
+            info: AtomicU64::new(0),
+            info_started: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
+            near: AtomicBool::new(false),
+            clickable: AtomicBool::new(true),
+            escape_held: AtomicBool::new(true),
             enabled: AtomicBool::new(true),
         })
     }
@@ -129,10 +168,12 @@ impl Controller {
                     return;
                 }
                 self.generation.fetch_add(1, Ordering::SeqCst);
+                self.forget_info();
+                self.busy.store(false, Ordering::SeqCst);
                 *self.phase.lock().unwrap() = Phase::Catching;
                 let _ = self.app.emit("wheel:catch", ());
                 if let Some(w) = self.window() {
-                    let _ = w.set_ignore_cursor_events(false);
+                    self.set_clickable(&w, true);
                     place_centered(&w, x, y);
                     let _ = w.show();
                 }
@@ -177,11 +218,13 @@ impl Controller {
     pub fn on_drag_enter(&self, paths: Vec<PathBuf>) {
         {
             let phase = self.phase.lock().unwrap();
-            if matches!(*phase, Phase::Hidden) {
+            if matches!(*phase, Phase::Hidden | Phase::Info) {
                 return;
             }
         }
         let items = items_for(&self.app, &paths);
+        let video = paths.first().filter(|_| items.iter().any(|i| i.id == tools::INFO)).cloned();
+        self.forget_info();
         let ring = ring(items.len());
         let placed: Vec<PlacedItem> = items
             .iter()
@@ -194,12 +237,12 @@ impl Controller {
         let total_bytes = paths.iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
         let payload =
             OpenPayload { items: placed, circle: ring.circle, disc: ring.disc, count: paths.len(), total_bytes };
-        *self.phase.lock().unwrap() = Phase::Open { items, ring, hover: None };
+        *self.phase.lock().unwrap() = Phase::Open { items, ring, hover: None, video };
         let _ = self.app.emit("wheel:open", payload);
     }
 
     /// `x` and `y` are relative to the window, in the units of `DRAG_IN_POINTS`.
-    pub fn on_drag_over(&self, x: f64, y: f64) {
+    pub fn on_drag_over(self: &Arc<Self>, x: f64, y: f64) {
         let Some(over) = self.circle_at(x, y) else { return };
         let changed = {
             let mut phase = self.phase.lock().unwrap();
@@ -213,6 +256,9 @@ impl Controller {
         };
         if changed {
             let _ = self.app.emit("wheel:hover", over);
+            if let Some(video) = self.info_at(over) {
+                self.read_info(video);
+            }
         }
     }
 
@@ -236,7 +282,16 @@ impl Controller {
     /// Files dropped: queue them if they landed on a usable circle, then close
     /// the wheel (or switch it to progress).
     pub fn on_drop(self: &Arc<Self>, paths: Vec<PathBuf>, x: f64, y: f64) {
-        let chosen = self.circle_at(x, y).flatten().and_then(|i| {
+        let over = self.circle_at(x, y).flatten();
+        if let Some(video) = self.info_at(over) {
+            self.read_info(video);
+            // A new generation, so the timer started by the button-up can't close it.
+            self.generation.fetch_add(1, Ordering::SeqCst);
+            *self.phase.lock().unwrap() = Phase::Info;
+            let _ = self.app.emit("wheel:pin", PANEL);
+            return;
+        }
+        let chosen = over.and_then(|i| {
             match &*self.phase.lock().unwrap() {
                 Phase::Open { items, .. } => items.get(i).and_then(|item| item.action.clone()),
                 _ => None,
@@ -246,6 +301,51 @@ impl Controller {
             self.app.state::<Arc<Queue>>().enqueue(paths, action);
         }
         self.settle();
+    }
+
+    /// The clip to describe, if this circle is INFO.
+    fn info_at(&self, circle: Option<usize>) -> Option<PathBuf> {
+        match &*self.phase.lock().unwrap() {
+            Phase::Open { items, video, .. } => {
+                items.get(circle?).filter(|item| item.id == tools::INFO).and(video.clone())
+            }
+            _ => None,
+        }
+    }
+
+    /// Reads the properties once per open wheel, only when they're asked for, and
+    /// sends them to the page: at once, and again when the frames are counted.
+    fn read_info(self: &Arc<Self>, path: PathBuf) {
+        if self.info_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let token = self.info.load(Ordering::SeqCst);
+        let this = self.clone();
+        std::thread::spawn(move || {
+            let stale = || this.info.load(Ordering::SeqCst) != token;
+            let title = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let show = |rows| {
+                if !stale() {
+                    let _ = this.app.emit("wheel:info", InfoPayload { title: title.clone(), rows });
+                }
+            };
+            let found = this.app.state::<Arc<engines::Tools>>();
+            let Some(probe) = inspect::ffprobe(&found) else { return };
+            match inspect::read(&probe, &path, &stale) {
+                Ok(mut info) => {
+                    show(info.rows(true));
+                    let _ = inspect::count_frames(&probe, &path, &mut info, &stale);
+                    show(info.rows(false));
+                }
+                Err(error) => show(vec![("ERROR", error)]),
+            }
+        });
+    }
+
+    /// Stops reading properties nobody is looking at any more.
+    fn forget_info(&self) {
+        self.info.fetch_add(1, Ordering::SeqCst);
+        self.info_started.store(false, Ordering::SeqCst);
     }
 
     /// Outer None: no wheel is open. Inner None: the cursor isn't on a usable circle.
@@ -266,9 +366,65 @@ impl Controller {
         Some(hit.filter(|&i| items.get(i).is_some_and(|item| !item.disabled)))
     }
 
+    fn set_clickable(&self, w: &WebviewWindow, on: bool) {
+        if self.clickable.swap(on, Ordering::SeqCst) != on {
+            let _ = w.set_ignore_cursor_events(!on);
+        }
+    }
+
+    /// Runs on every look at the mouse. The window floats over other apps, so it
+    /// takes clicks only while the cursor is on the button or the panel, and lets
+    /// everything else through.
+    pub fn on_pointer(&self, s: Sample) {
+        let escape = s.escape && !self.escape_held.load(Ordering::SeqCst);
+        self.escape_held.store(s.escape, Ordering::SeqCst);
+        let (hidden, info) = {
+            let phase = self.phase.lock().unwrap();
+            (matches!(*phase, Phase::Hidden), matches!(*phase, Phase::Info))
+        };
+        if !hidden && escape {
+            return self.settle();
+        }
+        let busy = hidden && self.busy.load(Ordering::SeqCst);
+        if !info && !busy {
+            return;
+        }
+        let Some(w) = self.window() else { return };
+        let Some((dx, dy)) = pointer_offset(&w, s.x, s.y) else { return };
+        if info {
+            self.set_clickable(&w, dx.abs() <= PANEL.0 / 2.0 && dy.abs() <= PANEL.1 / 2.0);
+            return;
+        }
+        let distance = dx.hypot(dy);
+        let near = distance <= BUSY_DISC;
+        if self.near.swap(near, Ordering::SeqCst) != near {
+            let _ = self.app.emit("wheel:near", near);
+        }
+        self.set_clickable(&w, distance <= HUB_HIT);
+        if near && escape {
+            self.app.state::<Arc<Queue>>().cancel();
+        }
+    }
+
+    /// A click that reached the window: on the panel it closes it, on the button
+    /// it stops the work.
+    fn on_click(&self) {
+        let (hidden, info) = {
+            let phase = self.phase.lock().unwrap();
+            (matches!(*phase, Phase::Hidden), matches!(*phase, Phase::Info))
+        };
+        if info {
+            self.settle();
+        } else if hidden && self.busy.load(Ordering::SeqCst) {
+            self.app.state::<Arc<Queue>>().cancel();
+        }
+    }
+
     /// The gesture is over: show progress if a conversion is running, else hide.
     pub fn settle(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
+        self.forget_info();
+        self.busy.store(false, Ordering::SeqCst);
         *self.phase.lock().unwrap() = Phase::Hidden;
         self.show_progress_or_hide();
     }
@@ -285,17 +441,39 @@ impl Controller {
         let Some(w) = self.window() else { return };
         match self.app.state::<Arc<Queue>>().snapshot() {
             Some(progress) => {
-                let _ = self.app.emit("wheel:progress", progress);
-                // The progress must never get in the way of what's underneath it.
-                let _ = w.set_ignore_cursor_events(true);
-                let _ = w.show();
+                let _ = self.app.emit("wheel:progress", ProgressPayload { progress, disc: BUSY_DISC });
+                if !self.busy.swap(true, Ordering::SeqCst) {
+                    // Clicks go through, until on_pointer finds the cursor on the button.
+                    self.near.store(false, Ordering::SeqCst);
+                    let _ = self.app.emit("wheel:near", false);
+                    self.set_clickable(&w, false);
+                    let _ = w.show();
+                }
             }
             None => {
+                self.busy.store(false, Ordering::SeqCst);
                 let _ = self.app.emit("wheel:hide", ());
                 let _ = w.hide();
             }
         }
     }
+}
+
+/// The page passes on every click it gets.
+#[tauri::command]
+pub fn wheel_click(controller: tauri::State<Arc<Controller>>) {
+    controller.on_click();
+}
+
+/// How far the cursor is from the window's middle, in logical pixels.
+/// gesture::sample gives points on macOS and pixels elsewhere.
+fn pointer_offset(w: &WebviewWindow, x: i32, y: i32) -> Option<(f64, f64)> {
+    let (corner, size, scale) = (w.outer_position().ok()?, w.outer_size().ok()?, w.scale_factor().ok()?);
+    let along = |cursor: i32, start: i32, length: u32| {
+        let start = if DRAG_IN_POINTS { start as f64 / scale } else { start as f64 };
+        from_centre(cursor as f64 - start, length, scale, DRAG_IN_POINTS)
+    };
+    Some((along(x, corner.x, size.width), along(y, corner.y, size.height)))
 }
 
 /// How far a drag position is from the window's middle along one side, in logical
@@ -359,6 +537,7 @@ fn items_for(app: &AppHandle, paths: &[PathBuf]) -> Vec<Item> {
         &|from, to| engines::can_convert(&found, from, to),
         &|from, op| engines::can_process(&found, from, op),
         &|all| engines::can_combine(&found, all),
+        inspect::ffprobe(&found).is_some(),
     );
     if items.iter().all(|item| item.disabled) {
         return Vec::new();

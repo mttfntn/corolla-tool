@@ -16,15 +16,12 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tools::{Action, Op};
-use tauri::{AppHandle, DragDropEvent, Manager, WindowEvent};
+use tauri::{DragDropEvent, Manager, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 /// Where the engines live: inside the installed app, or the dev folder.
-fn engine_folders(app: &AppHandle) -> Vec<PathBuf> {
-    let mut folders = Vec::new();
-    if let Ok(resources) = app.path().resource_dir() {
-        folders.push(resources.join("binaries"));
-    }
+fn engine_folders(resources: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = resources.map(|r| r.join("binaries")).into_iter().collect();
     if cfg!(debug_assertions) {
         let os = if cfg!(target_os = "macos") { "macos" } else { "windows" };
         folders.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries").join(os));
@@ -95,6 +92,7 @@ fn main() {
             settings::ring_for,
             settings::get_login,
             settings::set_login,
+            wheel::wheel_click,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -108,7 +106,7 @@ fn main() {
             let settings_path = settings::path_in(&app.path().app_config_dir()?);
             let saved = settings::load(&settings_path);
 
-            let tools = Arc::new(engines::Tools::locate(&engine_folders(app.handle())));
+            let tools = Arc::new(engines::Tools::locate(&engine_folders(app.path().resource_dir().ok())));
             // The encoder list runs to hundreds of names: log only how many.
             let encoders = tools.ffmpeg_encoders.as_ref().map(Vec::len);
             let listed = engines::Tools { ffmpeg_encoders: None, ..(*tools).clone() };
@@ -176,6 +174,7 @@ fn main() {
                     if let Some(signal) = detector.step(sample, started.elapsed().as_millis() as u64) {
                         signals.on_signal(signal);
                     }
+                    signals.on_pointer(sample);
                     // Check often during a press, rarely otherwise, to stay near 0% CPU.
                     std::thread::sleep(Duration::from_millis(if sample.left { 8 } else { 25 }));
                 }

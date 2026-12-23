@@ -5,6 +5,7 @@ mod archives;
 mod docx;
 pub(crate) mod fonts;
 mod images;
+pub(crate) mod inspect;
 mod media;
 mod mesh3d;
 mod pdf;

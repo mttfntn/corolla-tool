@@ -78,12 +78,61 @@ body[data-mode="empty"] #wheel {
   font-weight: 700;
 }
 
-#credit text {
+#credit text, #stop text {
   font-size: 13.5px;
   paint-order: stroke;
   stroke: rgba(16, 16, 16, 0.85);
   stroke-width: 4px;
   stroke-linejoin: round;
+}
+
+/* Converting, with the cursor on the disc: the middle becomes a stop button. */
+#stop { display: none; }
+body[data-mode="busy"].near #stop { display: block; }
+body[data-mode="busy"].near #credit { display: none; }
+body[data-mode="busy"].near #hub { cursor: pointer; }
+
+/* A video's properties: in the middle of the wheel while INFO is hovered, and on
+   their own, larger, once the file is dropped on it. */
+#panel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 236px;
+  height: 165px;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  display: none;
+  color: var(--white);
+  font: 11.5px/14.5px Helvetica, Arial, sans-serif;
+  transform: translate(-50%, -50%) scale(var(--panel-scale, 1));
+}
+#panel h1 {
+  margin: 0 0 4px;
+  font-size: 11.5px;
+  line-height: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#panel dl { display: grid; grid-template-columns: 60px 1fr; margin: 0; }
+#panel dt { color: rgba(255, 255, 255, 0.62); font-size: 10px; }
+#panel dd { margin: 0; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+body.info[data-mode="open"] #panel,
+body[data-mode="info"] #panel { display: block; }
+body.info[data-mode="open"] #lines,
+body.info[data-mode="open"] #top,
+body.info[data-mode="open"] #second,
+body.info[data-mode="open"] #hub,
+body.info[data-mode="open"] #mark,
+body.info[data-mode="open"] #credit { display: none; }
+body[data-mode="info"] #panel {
+  background: rgba(16, 16, 16, 0.88);
+  border: 1px solid var(--white);
+  border-radius: 8px;
+  cursor: pointer;
 }
 
 body[data-mode="busy"] #lines,

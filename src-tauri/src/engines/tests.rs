@@ -992,3 +992,56 @@ fn behaviour_probe() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+#[ignore = "needs the engines from scripts/fetch-engines"]
+fn video_properties_are_exact_whatever_the_container() {
+    let tools = engines_or_skip();
+    let probe = inspect::ffprobe(&tools).expect("ffprobe");
+    let dir = WorkDir::new().unwrap();
+    let go_on = || false;
+    // 60 frames at 29.97: MP4, MOV and AVI state the count, MKV and WebM don't.
+    for extension in ["mp4", "mov", "avi", "mkv", "webm"] {
+        let clip = dir.0.join(format!("clip.{extension}"));
+        assert!(quiet(tools.ffmpeg.as_ref().unwrap(), &[
+            "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30000/1001",
+            "-frames:v", "60", clip.to_str().unwrap(),
+        ]), "generating {extension}");
+        let mut info = inspect::read(&probe, &clip, &go_on).unwrap();
+        inspect::count_frames(&probe, &clip, &mut info, &go_on).unwrap();
+        println!("{extension}: {:?}", info.rows(false));
+        let video = info.video.unwrap();
+        assert_eq!(video.frames, Some(60), "{extension}");
+        assert!((video.fps.unwrap() - 29.97).abs() < 0.01, "{extension}: {:?}", video.fps);
+        assert!(!video.variable_frame_rate, "{extension}");
+        assert!((info.duration_seconds.unwrap() - 2.002).abs() < 0.04, "{extension}: {:?}", info.duration_seconds);
+        assert_eq!((video.width, video.height), (320, 180));
+    }
+    let broken = dir.0.join("broken.mp4");
+    std::fs::write(&broken, "not a video").unwrap();
+    assert!(inspect::read(&probe, &broken, &go_on).is_err());
+}
+
+#[test]
+#[ignore = "needs the engines from scripts/fetch-engines"]
+fn cancelling_kills_the_engine_and_leaves_nothing() {
+    let tools = engines_or_skip();
+    let dir = WorkDir::new().unwrap();
+    let clip = dir.0.join("long.mp4");
+    assert!(quiet(tools.ffmpeg.as_ref().unwrap(), &[
+        "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=30:duration=40",
+        "-preset", "ultrafast", clip.to_str().unwrap(),
+    ]));
+    let cancel = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    let result = std::thread::scope(|scope| {
+        let work = scope.spawn(|| convert_to(clip.clone(), "webm", &tools, &cancel));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!work.is_finished(), "too fast to test cancelling");
+        cancel.store(true, Ordering::SeqCst);
+        work.join().unwrap()
+    });
+    assert_eq!(result.unwrap_err(), "Cancelled");
+    assert!(started.elapsed() < Duration::from_secs(4), "stopped promptly");
+    assert!(!dir.0.join("long.webm").exists(), "no half-made file");
+}

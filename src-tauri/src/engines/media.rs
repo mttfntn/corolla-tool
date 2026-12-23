@@ -1,8 +1,8 @@
 //! Audio, video and GIF, through FFmpeg.
 
-use super::{hide_console, require_output, run_tool_watching, Quality, Run, EXE};
+use super::{hide_console, inspect, require_output, run_tool_watching, Quality, Run};
 use crate::tools::Op;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Encoder arguments for an audio target.
 fn audio_args(target: &str, quality: Quality) -> Vec<String> {
@@ -133,9 +133,8 @@ pub fn args_for(target: &str, quality: Quality) -> Option<Vec<String>> {
 /// The clip's length in seconds, for showing a percentage. Not knowing it only
 /// means the percentage moves file by file.
 fn duration(run: &Run) -> Option<f64> {
-    let probe = run.tools.ffmpeg.as_ref()?.with_file_name(format!("ffprobe{EXE}"));
-    let mut command = Command::new(probe);
-    command.args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(run.source);
+    let mut command = Command::new(inspect::ffprobe(run.tools)?);
+    command.args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(run.source).stdin(Stdio::null());
     hide_console(&mut command);
     let result = command.output().ok()?;
     String::from_utf8_lossy(&result.stdout).trim().parse().ok().filter(|seconds: &f64| *seconds > 0.0)
