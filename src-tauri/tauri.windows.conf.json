@@ -3,7 +3,8 @@
     "targets": ["nsis"],
     "resources": { "binaries/windows/": "binaries/" },
     "windows": {
-      "webviewInstallMode": { "type": "offlineInstaller" }
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "nsis": { "installerHooks": "windows/installer.nsh" }
     }
   }
 }
