@@ -40,6 +40,9 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
 - `mcp.rs`: `corolla --mcp`, an MCP server over stdio, hand-written JSON-RPC, no Tauri. Calls
   `engines::convert` directly, not the queue. Nothing else may print to stdout; child processes
   need `stdin(Stdio::null())`, or they inherit the protocol's input.
+- `updates.rs`: "Check for updates" (`tauri-plugin-updater`). One manifest per system in the
+  latest GitHub release, `update-{{target}}-{{arch}}.json`, written by `tools/update_manifest.py`.
+  Waits for the queue before installing, since installing quits the app.
 - `queue.rs`: workers (cores − 1, 1..8) → `engines::convert`.
 - `engines/mod.rs`: `Tools::locate` (bundled dir, then PATH, then on macOS
   `/opt/homebrew/bin` and `/usr/local/bin`, then known install paths); `ffmpeg_encoders`
@@ -74,6 +77,12 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
   are arm64 only.
 - The Mac app must be signed as a whole (`signingIdentity: "-"` in `tauri.macos.conf.json`), or
   a downloaded copy is "damaged".
+- Updates: keep `pubkey` and its private key (`~/.tauri/corolla.key`; in CI the secret
+  `TAURI_SIGNING_PRIVATE_KEY`): with another key, installed copies refuse every later version.
+  Never commit or print the private key. Signing is only in `tauri.release.conf.json`, so a
+  normal build needs no key. The repository must stay public.
+- `src-tauri/windows/installer.nsh`: the dictionary must stay larger than ffmpeg.exe (106 MB)
+  and at most 120: at 128 makensis (32-bit) fails with "deflateInit() failed".
 - Version lives in `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`,
   `src-tauri/tauri.conf.json`; `every_file_states_the_same_version` checks them.
 - Engine tests that need ImageMagick/FontForge/FreeCAD fail on their first line without them;
@@ -110,6 +119,12 @@ Since then, 0.3.1: 123 unit tests; the wheel's hover tried by hand on a Retina M
 0.4.0, on Windows only: 135 unit and 23 engine tests; `INFO`, the stop button and Esc tried with
 real drags; the MCP server with a test client. On macOS, 0.4.0 is neither built nor tried.
 
+0.5.0: the smaller installer (435 → 106 MB: WebView2 is no longer inside, ffprobe is
+compressed against ffmpeg) and updates. On Windows: 138 unit tests; a real update between two test
+builds from a local server, keeping settings and restarting; a wrong signature, an old file
+announced as new and a missing manifest all refused; an update while `--mcp` was running. Not
+tried: updating on macOS, waiting for a running conversion, a PC without WebView2.
+
 ## Release checklist
 
 1. Bump the version in the four files above (`npm install --package-lock-only` for the lock).
@@ -117,12 +132,14 @@ real drags; the MCP server with a test client. On macOS, 0.4.0 is neither built 
    CI green (`unit`).
 3. `git tag -a vX.Y.Z -m "Corolla X.Y.Z" -m "- notes"` and `git push origin vX.Y.Z`.
 4. CI builds `Corolla-X.Y.Z-windows-x64-setup.exe` and adds it to the release from the
-   `windows` job itself (no artifacts: the account's artifact quota is too small). If a tag's
+   `windows` job itself (no artifacts: the account's artifact quota is too small), with
+   `update-windows-x86_64.json`. It needs the secret `TAURI_SIGNING_PRIVATE_KEY`. If a tag's
    run failed for a reason fixed later in the workflow, run the workflow by hand on `main` with
    `release_tag: vX.Y.Z` (`gh workflow run tests.yml -f release_tag=vX.Y.Z`).
 5. On a Mac at the tag: `bash scripts/release-mac.sh` adds `Corolla-X.Y.Z-macos-arm64.dmg`
-   and `Corolla-X.Y.Z-macos-extras.zip`. Either side may create the release first.
-6. Update the static release badge in the README (private repo). Download the files and run
+   and `Corolla-X.Y.Z-macos-extras.zip`, plus the `.app.tar.gz` and `update-darwin-aarch64.json`
+   for updates (key in `~/.tauri/corolla.key`). Either side may create the release first.
+6. Update the static release badge in the README. Download the files and run
    `tools/check_package.py` on them.
 
 ## Git setup
@@ -131,8 +148,8 @@ real drags; the MCP server with a test client. On macOS, 0.4.0 is neither built 
   goes in a commit before the tests that check it.
 - Author: Matteo Fontana, with the commit email linked to the GitHub account. End commit
   messages with the Co-Authored-By line if an assistant helped.
-- Remote: `origin` = https://github.com/mttfntn/corolla-tool (private: static badges,
-  Actions minutes count, macOS ×10, so CI tests only Windows per push). The first commit
+- Remote: `origin` = https://github.com/mttfntn/corolla-tool (public, and
+  must stay so for updates; badges are static; CI tests only Windows per push). The first commit
   (`5af7067`) is the code as it came from the Windows PC: the baseline for comparisons.
 - Never commit `src-tauri/binaries`, `build-cache`, `src-tauri/target`, `node_modules`, or
   local assistant/editor setup (`.claude/`, `.mcp.json`, `.vscode/`, `.idea/`).

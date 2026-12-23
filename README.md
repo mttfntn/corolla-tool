@@ -1,7 +1,7 @@
 # Corolla
 
 [![Platforms](https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20macOS%2013%2B-555)](#download)
-[![Release](https://img.shields.io/badge/release-v0.4.0-blue)](https://github.com/mttfntn/corolla-tool/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.5.0-blue)](https://github.com/mttfntn/corolla-tool/releases/latest)
 [![Tests](https://github.com/mttfntn/corolla-tool/actions/workflows/tests.yml/badge.svg)](https://github.com/mttfntn/corolla-tool/actions/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Language](https://img.shields.io/badge/language-Rust-DEA584)](src-tauri/src/main.rs)
@@ -22,7 +22,7 @@ to the source file. Originals are never changed and nothing is overwritten: name
 `name (1).ext`.
 
 The tray icon (menu bar on a Mac) has Settings, on/off, start at login, quality, cancel, open
-last output, and the log folder.
+last output, the log folder, and **Check for updates**.
 
 For maintainers: [HANDOVER.md](HANDOVER.md) (people) and [AGENTS.md](AGENTS.md) (AI assistants).
 
@@ -31,7 +31,8 @@ For maintainers: [HANDOVER.md](HANDOVER.md) (people) and [AGENTS.md](AGENTS.md) 
 From the [latest release](https://github.com/mttfntn/corolla-tool/releases/latest):
 
 - **Windows 10 or 11 (64-bit):** `Corolla-<version>-windows-x64-setup.exe`. It contains every
-  engine and the WebView2 runtime, so it works offline with nothing else installed.
+  engine and converts offline. It needs Microsoft's WebView2 runtime, which Windows 11 and
+  most Windows 10 PCs already have; if it's missing, the installer downloads it.
 - **macOS 13 or newer on Apple silicon:** `Corolla-<version>-macos-arm64.dmg`. Open it and drag
   Corolla to Applications. The Mac version carries fewer engines; to add the rest in one go,
   also download `Corolla-<version>-macos-extras.zip` (see
@@ -45,6 +46,13 @@ extra step:
 - **macOS:** open Corolla once; when macOS refuses, go to **System Settings > Privacy &
   Security**, scroll down and choose **Open Anyway** (on macOS 13 and 14, right-clicking the
   app and choosing **Open** also works).
+
+### Updating
+
+**Check for updates** (in the tray menu, or Settings > General) asks GitHub for a newer version
+and can install it: Corolla closes, updates and opens again, after any running conversions.
+Settings and presets are kept. Corolla never checks by itself. Versions up to 0.4.0 don't have
+this yet: install the newer one by hand, once, over the old one.
 
 ## Tools
 

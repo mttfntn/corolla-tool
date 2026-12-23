@@ -10,6 +10,7 @@ mod queue;
 mod settings;
 mod tools;
 mod tray;
+mod updates;
 mod wheel;
 
 use std::path::PathBuf;
@@ -97,6 +98,8 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::default_settings,
@@ -106,6 +109,9 @@ fn main() {
             settings::program_path,
             settings::get_login,
             settings::set_login,
+            updates::app_version,
+            updates::check_update,
+            updates::install_update,
             wheel::wheel_click,
         ])
         .setup(|app| {

@@ -54,6 +54,8 @@ main {
 h1 { font-size: 24px; font-weight: 400; margin: 0 0 6px; }
 h2 { font-size: 16px; font-weight: 700; margin: 26px 0 6px; }
 .hint { color: var(--soft); margin: 4px 0 14px; line-height: 1.4; }
+#update-status { margin: 10px 0 0; }
+#update-notes { white-space: pre-line; max-width: 60ch; }
 .error { color: var(--error); margin: 8px 0; min-height: 1em; }
 
 button {

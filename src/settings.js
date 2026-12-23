@@ -380,9 +380,77 @@ async function drawGeneral() {
   });
   $("mcp-command").value = `claude mcp add --scope user corolla -- "${await invoke("program_path")}" --mcp`;
   $("copy-mcp").textContent = "Copy";
+  $("version").textContent = await invoke("app_version");
   $("reset").textContent = "Reset everything";
   resetArmed = false;
 }
+
+// ---------- Updates ----------
+
+let updateBusy = false;
+
+function updateMessage(status, error = "") {
+  $("update-status").textContent = status;
+  $("update-error").textContent = error;
+}
+
+function setUpdateBusy(busy) {
+  updateBusy = busy;
+  $("check-update").disabled = busy;
+  $("install-update").disabled = busy;
+}
+
+async function checkUpdate() {
+  if (updateBusy) return;
+  setUpdateBusy(true);
+  $("install-update").hidden = true;
+  $("update-notes").hidden = true;
+  updateMessage("Checking…");
+  try {
+    const found = await invoke("check_update");
+    updateMessage(found ? `Corolla ${found.version} is available.` : "You have the latest version.");
+    if (found) {
+      $("install-update").textContent = `Install ${found.version}`;
+      $("install-update").hidden = false;
+      $("update-notes").textContent = found.notes;
+      $("update-notes").hidden = !found.notes;
+    }
+  } catch (error) {
+    updateMessage("", String(error));
+  }
+  setUpdateBusy(false);
+}
+
+async function installUpdate() {
+  if (updateBusy) return;
+  setUpdateBusy(true);
+  updateMessage("Starting the download…");
+  try {
+    await invoke("install_update"); // Corolla closes and reopens when this works.
+  } catch (error) {
+    updateMessage("", String(error));
+    setUpdateBusy(false);
+  }
+}
+
+async function openUpdates() {
+  await show("general");
+  $("updates").scrollIntoView();
+  await checkUpdate();
+}
+
+$("check-update").addEventListener("click", checkUpdate);
+$("install-update").addEventListener("click", installUpdate);
+window.__TAURI__.event.listen("settings:updates", openUpdates);
+window.__TAURI__.event.listen("update:progress", ({ payload }) => {
+  if (payload.step === "downloading") {
+    updateMessage(payload.percent === null ? "Downloading…" : `Downloading… ${payload.percent}%`);
+  } else if (payload.step === "waiting") {
+    updateMessage("Downloaded. Corolla will update when the current conversions finish.");
+  } else {
+    updateMessage("Installing. Corolla will close and reopen.");
+  }
+});
 
 $("copy-mcp").addEventListener("click", () => {
   $("mcp-command").select();
@@ -419,5 +487,6 @@ $("reset").addEventListener("click", async () => {
 
 (async () => {
   settings = await invoke("get_settings");
-  await show("image");
+  if (location.hash === "#updates") await openUpdates();
+  else await show("image");
 })();
