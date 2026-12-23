@@ -13,12 +13,11 @@ existing programs ("engines") that the installer carries: FFmpeg, ImageMagick, 7
 Assimp, Mayo and FontForge on Windows; on macOS only 7-Zip, PDFium and Assimp are carried, and
 the rest is found when the user installs it (README, "macOS: what to install").
 
-Version 0.3.0 is the first one on GitHub. The repository is **private**:
-<https://github.com/mttfntn/corolla-tool>. While it's private, the README badges are static
-(update the release badge by hand for each release), Actions minutes count against the
-account (macOS ten times over, which is why CI tests only Windows on each push), and private
-vulnerability reporting, which SECURITY.md points to, isn't available. To make it public, see
-"Going public" below.
+Version 0.3.0 is the first one on GitHub. The repository is **public**:
+<https://github.com/mttfntn/corolla-tool>, and has to stay so for "Check for updates" to work:
+installed copies read the releases without signing in. The README badges are still static
+(update the release badge by hand for each release). "Now that it's public" below lists what
+that leaves to do.
 
 ## What you need
 
@@ -46,18 +45,22 @@ vulnerability reporting, which SECURITY.md points to, isn't available. To make i
 | `src-tauri/src/queue.rs` | Worker threads (CPU cores − 1, 1 to 8), progress, cancel, and the report at the end of a batch. |
 | `src-tauri/src/output.rs` | Names the result beside the source and reserves it, never overwriting (`name (1).ext`). |
 | `src-tauri/src/settings.rs` | `settings.json` in the app's config folder, and the commands the Settings window calls. |
+| `src-tauri/src/updates.rs` | "Check for updates": asks the latest GitHub release, downloads, checks the signature, waits for running conversions, installs. See "Updates". |
 | `src-tauri/src/tray.rs`, `logfile.rs` | The tray menu; the log (`corolla.log` in the app's log folder). |
 | `src-tauri/src/engines/mod.rs` | Finds the engines (`Tools::locate`), asks FFmpeg for its encoders, decides what this machine can convert (`can_convert`, `can_process`, `can_combine`), and runs a job: reserve the name, convert in a private temp folder, check the result, move it beside the source. |
 | `src-tauri/src/engines/*.rs` | One file per family: `images`, `media` (audio and video), `pdf`, `pdf_compress`, `pdf_writer`, `docx`, `textpages`, `subtitles`, `archives`, `mesh3d`, `step`, `fonts`; `signature` checks a result really is the format its name says. |
 | `src-tauri/src/engines/tests.rs`, `abuse_tests.rs` | Engine tests (ignored by default, they need the engines): every pair in the matrix, hostile input, and the behaviour probe. |
 | `src/index.html`, `wheel.js`, `wheel-draw.js`, `wheel.css` | The wheel overlay. |
 | `src/settings.html`, `settings.js`, `settings.css` | The Settings window. |
-| `src-tauri/tauri.conf.json`, `tauri.windows.conf.json`, `tauri.macos.conf.json` | App and installer settings; the per-system files add the engines folder, NSIS with the offline WebView2 on Windows, and DMG, ad hoc signing and macOS 13 minimum on macOS. |
+| `src-tauri/tauri.conf.json`, `tauri.windows.conf.json`, `tauri.macos.conf.json` | App and installer settings; the per-system files add the engines folder, NSIS on Windows (WebView2 is downloaded only if missing), and DMG, ad hoc signing and macOS 13 minimum on macOS. |
+| `src-tauri/tauri.release.conf.json` | Added with `--config` for releases only: also makes the signed update files, which needs the key. |
+| `src-tauri/windows/installer.nsh` | Installer compression: a window large enough to store ffprobe as a repeat of ffmpeg. |
 | `scripts/fetch-engines.ps1`, `fetch-engines.sh` | Download (and for Assimp, build) the engines and their licenses. |
 | `scripts/release-mac.sh` | Builds, tests and checks the DMG on a Mac and adds it, with the extras installer, to the release. |
 | `macos/Install Corolla Extras.command` | The double-click installer for the free tools on a Mac (Homebrew, FFmpeg, ImageMagick, FontForge, FreeCAD, rar; LibreOffice and Blender on request). `DRY_RUN=1` prints instead of installing. Shipped zipped, which keeps it executable. |
 | `scripts/make-icon.py` | Draws the app icon (`python3 scripts/make-icon.py out.png`). Not shipped. |
 | `tools/check_package.py` | Opens a built DMG or NSIS installer and checks engines, licenses, signature; prints a contents digest. |
+| `tools/update_manifest.py` | Writes `update-<system>.json`, which tells installed copies about a release. |
 | `tests/drive-gesture.ps1`, `drive-explorer.ps1` | Windows only: real drags with synthetic input, to test the gesture. They take over the mouse. |
 | `tests/fixtures` | Test files: three fonts (OFL), two STEP files. |
 | `.github/workflows/tests.yml` | CI: unit tests on Windows for each push; for a tag, the Windows engines, installer and the release. |
@@ -111,7 +114,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 ```
 
-Expected: `123 passed; 0 failed; 22 ignored` (or more), and no clippy warnings.
+Expected: `138 passed; 0 failed; 23 ignored` (or more), and no clippy warnings.
 
 The engine tests need the engines (`scripts/fetch-engines.*` first):
 
@@ -163,36 +166,57 @@ real synthetic drags; the macOS gesture is only tested by hand.
 3. CI tests again on Windows, builds `Corolla-<version>-windows-x64-setup.exe`, checks the
    tag against `package.json`, and publishes the release with the tag's message as notes
    (about 25 minutes the first time, less once the engines are cached). The installer goes to
-   the release straight from the build job: the account's artifact storage is too small for a
-   414 MB file. Re-running it replaces the Windows file instead of failing. If a tag's run
+   the release straight from the build job: the account's artifact storage is small. Re-running it replaces the Windows file instead of failing. If a tag's run
    failed for a reason fixed afterwards in the workflow, run the workflow by hand on `main` with
    the tag: `gh workflow run tests.yml -f release_tag=v0.3.1`. It builds the tagged code with
    the current workflow and publishes it the same way.
 4. On a Mac, with the tag checked out: `bash scripts/release-mac.sh`. It fetches the engines,
    runs clippy, the unit tests and the engine tests that need nothing installed, builds and
    checks the DMG, and adds `Corolla-<version>-macos-arm64.dmg` and
-   `Corolla-<version>-macos-extras.zip` to the release (creating it if CI hasn't yet).
-5. Update the release badge in the README by hand (the repository is private).
+   `Corolla-<version>-macos-extras.zip` to the release (creating it if CI hasn't yet), plus the
+   files for updates. It needs the update key on that Mac ("Updates" below).
+5. Update the release badge in the README by hand.
 6. Download the files from the release and check them:
    `python3 tools/check_package.py <file>` (the Windows check needs `src-tauri/binaries/windows`
    fetched, as it uses that 7-Zip).
 
 The macOS CI job can still be started by hand (Actions > tests > Run workflow, tick
-"macos"): it tests with Homebrew's tools in three setups and builds the DMG, but uses ten
-times the minutes.
+"macos"): it tests with Homebrew's tools in three setups and builds the DMG.
 
 The Windows engines are the latest releases at build time (Mayo and FontForge are pinned by
 version and checksum). To pin another one, give it a fixed URL and checksum in
 `fetch-engines.ps1`, as Mayo has.
 
-## Going public
+## Updates
 
-Check the history again for anything private (`git log -p`), the commit emails, and that CI
-is green. Then switch the README's static badges back to live ones (shields.io's
-`github/v/release`, `github/license`, `github/languages/top`), make the repository public,
-switch on private vulnerability reporting (Settings > Code security), and check every badge.
-Public repositories get Actions minutes free, so the macOS job could then run on every tag
-again (`if:` in `tests.yml`).
+"Check for updates" uses `tauri-plugin-updater`. The address in `tauri.conf.json` points at
+the latest GitHub release, where each system has its own small file:
+`update-windows-x86_64.json` (added by CI) and `update-darwin-aarch64.json` (added by
+`release-mac.sh`), with the version, the notes, the download's address and its signature. A
+system whose file is missing from the latest release gets "no update information".
+
+**The key.** Corolla only installs files signed with the private key that matches `pubkey` in
+`tauri.conf.json`. The private key isn't in the repository:
+
+- on the PC that made it: `~/.tauri/corolla.key` (no password);
+- for CI: the repository secret `TAURI_SIGNING_PRIVATE_KEY`, holding the file's contents;
+- on the Mac: the same file at the same place, `~/.tauri/corolla.key`.
+
+Keep a copy somewhere safe, such as a password manager. **If it's lost,** installed copies can't
+be updated any more: everyone has to install a version with a new key by hand. An everyday
+`npm run build` doesn't need the key.
+
+**Trying it without touching the installed app:** build twice with `--config` and a different
+`productName`, `mainBinaryName`, `identifier` and `version`, an `http://127.0.0.1` endpoint and
+`dangerousInsecureTransportProtocol`; install the older, and serve the newer locally.
+
+## Now that it's public
+
+Still to check: the history for anything private (`git log -p`) and the commit emails; private
+vulnerability reporting (Settings > Code security), which SECURITY.md points to. The README's
+static badges can go back to live ones (shields.io's `github/v/release`, `github/license`,
+`github/languages/top`). Public repositories get standard Actions minutes free, so the macOS
+job could run on every tag again (`if:` in `tests.yml`).
 
 ## Updating the engines
 
@@ -211,7 +235,7 @@ again (`if:` in `tests.yml`).
 The engines and their licenses are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Rust libraries used directly (`src-tauri/Cargo.toml`): `tauri` and its plugins
-`single-instance`, `notification`, `autostart`, `opener` (MIT or Apache-2.0); `serde`,
+`single-instance`, `notification`, `autostart`, `opener`, `updater` (MIT or Apache-2.0); `serde`,
 `serde_json` (MIT or Apache-2.0); `zip` (MIT); `imagesize` (MIT); `image` (MIT or Apache-2.0);
 `pdfium-render` (MIT or Apache-2.0); `resvg`, `usvg`, `tiny-skia`, `svg2pdf` (MIT or
 Apache-2.0); `lopdf` (MIT); `ttf2woff2` (MIT or Apache-2.0); `wuff` (MIT or Apache-2.0);

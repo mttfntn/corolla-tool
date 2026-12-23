@@ -13,7 +13,8 @@ or archive that makes Corolla write outside the folder it came from, overwrite a
 file, run a command, or read files it wasn't given; or a file name that a conversion program
 reads as an option.
 
-Corolla doesn't use the network. The conversion programs it carries (FFmpeg, ImageMagick,
+Corolla uses the network only for "Check for updates", which reads its releases on GitHub and
+installs only files signed with its own key. The conversion programs it carries (FFmpeg, ImageMagick,
 7-Zip, PDFium, Assimp, Mayo, FontForge) are updated with each release; a problem inside one of
 them is best reported to that project as well.
 

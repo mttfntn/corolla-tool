@@ -69,6 +69,15 @@
         <label class="check"><input type="radio" name="quality" value="0" /> High</label>
         <label class="check"><input type="radio" name="quality" value="1" /> Balanced</label>
         <label class="check"><input type="radio" name="quality" value="2" /> Small files</label>
+        <h2 id="updates">Updates</h2>
+        <p class="hint">This is Corolla <span id="version"></span>. It only contacts GitHub when you check.</p>
+        <div class="row">
+          <button id="check-update">Check for updates</button>
+          <button id="install-update" class="primary" hidden></button>
+        </div>
+        <p id="update-status" role="status"></p>
+        <p id="update-notes" class="hint" hidden></p>
+        <p class="error" id="update-error" role="alert"></p>
         <h2>AI assistants</h2>
         <p class="hint">Lets an assistant such as Claude convert files with Corolla (MCP). For Claude Code, run this in a terminal. The README covers other apps.</p>
         <div class="row">

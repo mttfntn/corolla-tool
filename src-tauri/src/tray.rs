@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -42,6 +42,17 @@ impl TrayItems {
 /// Shows the Settings window, creating it the first time. On its own thread,
 /// because creating a window can wait on the thread a menu event runs on.
 pub fn open_settings(app: &AppHandle) {
+    open_settings_page(app, "settings.html");
+}
+
+/// Opens Settings at its Updates section and checks for a new version.
+fn open_updates(app: &AppHandle) {
+    // A window that's already open is told; a new one reads it from its address.
+    let _ = app.emit_to("settings", "settings:updates", ());
+    open_settings_page(app, "settings.html#updates");
+}
+
+fn open_settings_page(app: &AppHandle, page: &'static str) {
     if let Some(window) = app.get_webview_window("settings") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -50,7 +61,7 @@ pub fn open_settings(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let built = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+        let built = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App(page.into()))
             .title("Corolla Settings")
             .inner_size(920.0, 680.0)
             .min_inner_size(760.0, 560.0)
@@ -75,12 +86,13 @@ pub fn build(app: &AppHandle, initial: &Settings) -> tauri::Result<()> {
     let cancel = MenuItem::with_id(app, "cancel", "Cancel conversions", true, None::<&str>)?;
     let last = MenuItem::with_id(app, "last", "Open last output", true, None::<&str>)?;
     let logs = MenuItem::with_id(app, "logs", "Open log folder", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "updates", "Check for updates…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Corolla", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let separator_2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&settings, &enabled, &login, &quality, &separator, &cancel, &last, &logs, &separator_2, &quit],
+        &[&settings, &enabled, &login, &quality, &separator, &cancel, &last, &logs, &separator_2, &updates, &quit],
     )?;
 
     let quality_items = [high.clone(), balanced.clone(), small.clone()];
@@ -137,6 +149,7 @@ pub fn build(app: &AppHandle, initial: &Settings) -> tauri::Result<()> {
                     let _ = app.opener().open_path(directory.to_string_lossy(), None::<&str>);
                 }
             }
+            "updates" => open_updates(app),
             "quit" => app.exit(0),
             _ => {}
         }
