@@ -1,7 +1,7 @@
 # Corolla
 
 [![Platforms](https://img.shields.io/badge/platform-Windows%2010%2B%20%7C%20macOS%2013%2B-555)](#download)
-[![Release](https://img.shields.io/badge/release-v0.3.1-blue)](https://github.com/mttfntn/corolla-tool/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.4.0-blue)](https://github.com/mttfntn/corolla-tool/releases/latest)
 [![Tests](https://github.com/mttfntn/corolla-tool/actions/workflows/tests.yml/badge.svg)](https://github.com/mttfntn/corolla-tool/actions/workflows/tests.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Language](https://img.shields.io/badge/language-Rust-DEA584)](src-tauri/src/main.rs)
@@ -15,7 +15,9 @@ circles depend on the file type.
 - **macOS:** hold Cmd and drag, or start dragging and then press Cmd.
 
 Drop anywhere except a circle to cancel. A grey circle is the format the files already have.
-While converting, the centre shows the percentage and how many files are done. Results go next
+While converting, the centre shows the percentage and how many files are done; click the button
+in the middle, or press Esc with the cursor on the disc, to stop everything that's running or
+waiting. Files already finished stay. Results go next
 to the source file. Originals are never changed and nothing is overwritten: name clashes become
 `name (1).ext`.
 
@@ -55,12 +57,37 @@ extra step:
   also works as a Windows icon. A picture that isn't square is centred on a transparent square,
   not stretched. Dropping an ICO uses its largest size. Needs ImageMagick.
 - **`RSZ /2`, `RSZ /4`** shrink images: `photo_rsz2.jpg`.
+- **`INFO`** shows a video's properties: exact frame rate, number of frames, exact length, codec,
+  size, colour, bitrate and audio. Hover it to see them in the wheel, or drop the file on it to
+  keep them on screen until you click them or press Esc. For one video at a time.
 - **`PDF`** with several images makes one PDF with a page per image, in filename order (`img2`
   before `img10`), named after the folder. **`PDF EACH`** makes one PDF per image.
 
 In **Settings** (tray icon, or open Corolla again while it's running), drag circles to swap
 their places, switch off the ones you don't use, and add your own compress and resize circles
 under Presets.
+
+## AI assistants (MCP)
+
+Corolla is also an [MCP](https://modelcontextprotocol.io) server, so an assistant can convert,
+compress and resize files, combine images into a PDF and read a video's properties with the same
+engines. It runs on this computer, opens no network port, and doesn't need the app to be open.
+As on the wheel, originals are never changed and nothing is overwritten.
+
+For Claude Code, **Settings > General** has the command ready to copy:
+
+```bash
+claude mcp add --scope user corolla -- "<path to corolla>" --mcp
+```
+
+Other apps take the program and its argument in their own configuration, for example:
+
+```json
+{ "mcpServers": { "corolla": { "command": "<path to corolla>", "args": ["--mcp"] } } }
+```
+
+The program is `%LOCALAPPDATA%\Corolla\corolla.exe` on Windows (written out in full), and
+`/Applications/Corolla.app/Contents/MacOS/corolla` on macOS.
 
 ## Formats
 
