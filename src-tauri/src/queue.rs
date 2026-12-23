@@ -55,6 +55,9 @@ struct State {
     total: usize,
     done: usize,
     report: BatchReport,
+    /// Shared with the jobs taken so far. Cancelling sets it and puts a new one
+    /// here, so it can never touch files dropped afterwards.
+    cancel: Arc<AtomicBool>,
 }
 
 /// Finished work, counting what's been done of the running jobs. `running` is
@@ -72,7 +75,6 @@ type Finisher = Box<dyn Fn(BatchReport) + Send + Sync>;
 pub struct Queue {
     state: Mutex<State>,
     wake: Condvar,
-    cancel: AtomicBool,
     on_change: Mutex<Option<Listener>>,
     on_finish: Mutex<Option<Finisher>>,
 }
@@ -84,7 +86,6 @@ impl Queue {
         let queue = Arc::new(Self {
             state: Mutex::default(),
             wake: Condvar::new(),
-            cancel: AtomicBool::new(false),
             on_change: Mutex::new(None),
             on_finish: Mutex::new(None),
         });
@@ -154,9 +155,9 @@ impl Queue {
             state.pending.clear();
             state.done += dropped;
             state.report.cancelled += dropped;
+            std::mem::take(&mut state.cancel).store(true, Ordering::SeqCst);
             dropped
         };
-        self.cancel.store(true, Ordering::SeqCst);
         if dropped > 0 {
             self.after_change();
         }
@@ -165,12 +166,12 @@ impl Queue {
     fn work(&self, tools: &Tools, quality: &engines::QualitySetting) {
         loop {
             let fraction = Arc::new(AtomicU32::new(0));
-            let job = {
+            let (job, cancel) = {
                 let mut state = self.state.lock().unwrap();
                 loop {
                     if let Some(job) = state.pending.pop_front() {
                         state.running.push(Running { units: job.units(), fraction: fraction.clone() });
-                        break job;
+                        break (job, state.cancel.clone());
                     }
                     state = self.wake.wait(state).unwrap();
                 }
@@ -179,7 +180,7 @@ impl Queue {
             let reporter = Reporter { fraction: &fraction, notify: &notify };
             // An engine crash must not take a worker, and its counters, down with it.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                engines::convert(&job, tools, quality.get(), &self.cancel, &reporter)
+                engines::convert(&job, tools, quality.get(), &cancel, &reporter)
             }))
             .unwrap_or_else(|_| Err("The converter crashed on this file".to_string()));
             {
@@ -194,7 +195,7 @@ impl Queue {
                         state.report.failures.extend(skipped);
                     }
                     Ok(Done::NotSmaller) => state.report.not_smaller += units,
-                    Err(_) if self.cancel.load(Ordering::SeqCst) => state.report.cancelled += units,
+                    Err(_) if cancel.load(Ordering::SeqCst) => state.report.cancelled += units,
                     Err(error) => {
                         let source = job.sources.into_iter().next().unwrap_or_default();
                         state.report.failures.push((source, error));
@@ -220,7 +221,6 @@ impl Queue {
                 let report = std::mem::take(&mut state.report);
                 state.total = 0;
                 state.done = 0;
-                self.cancel.store(false, Ordering::SeqCst);
                 Some(report)
             } else {
                 None
@@ -244,6 +244,22 @@ mod tests {
         assert_eq!(measure(0, 4, &[]), (0, 0));
         assert_eq!(measure(1, 4, &[]), (1, 25));
         assert_eq!(measure(1, 4, &[(1, 500)]), (1, 37));
+    }
+
+    #[test]
+    fn cancelling_with_nothing_running_leaves_the_next_batch_alone() {
+        let dir = engines::WorkDir::new().unwrap();
+        let note = dir.0.join("note.txt");
+        std::fs::write(&note, "hello").unwrap();
+        let queue = Queue::start(Arc::default(), Arc::default());
+        let (send, receive) = std::sync::mpsc::channel();
+        let send = Mutex::new(send);
+        queue.set_listeners(Box::new(|| {}), Box::new(move |report| send.lock().unwrap().send(report).unwrap()));
+        queue.cancel();
+        queue.enqueue(vec![note], Action::Convert("pdf".into()));
+        let report = receive.recv_timeout(std::time::Duration::from_secs(20)).unwrap();
+        assert_eq!((report.converted, report.cancelled), (1, 0));
+        assert!(dir.0.join("note.pdf").is_file());
     }
 
     #[test]
