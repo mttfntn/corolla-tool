@@ -69,6 +69,12 @@
         <label class="check"><input type="radio" name="quality" value="0" /> High</label>
         <label class="check"><input type="radio" name="quality" value="1" /> Balanced</label>
         <label class="check"><input type="radio" name="quality" value="2" /> Small files</label>
+        <h2>AI assistants</h2>
+        <p class="hint">Lets an assistant such as Claude convert files with Corolla (MCP). For Claude Code, run this in a terminal. The README covers other apps.</p>
+        <div class="row">
+          <input id="mcp-command" type="text" readonly aria-label="Command that connects Claude Code" />
+          <button id="copy-mcp">Copy</button>
+        </div>
         <h2>Reset</h2>
         <p class="hint">Restores the default circles and positions, and removes your presets.</p>
         <button id="reset">Reset everything</button>

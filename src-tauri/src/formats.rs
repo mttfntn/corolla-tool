@@ -40,6 +40,15 @@ pub fn format_of(path: &Path) -> Option<String> {
     m.formats.contains_key(&canonical).then_some(canonical)
 }
 
+/// The name Corolla uses for a format someone typed: ".JPEG" is jpg.
+pub fn canonical(name: &str) -> Option<String> {
+    let name = name.trim().trim_start_matches('.').to_lowercase();
+    let m = matrix();
+    let known = m.aliases.get(&name).cloned().unwrap_or(name);
+    let is_target = |f: &Format| f.targets.contains(&known);
+    (m.formats.contains_key(&known) || m.formats.values().any(is_target)).then_some(known)
+}
+
 /// File extension to write for a target format.
 pub fn extension_for(target: &str) -> &str {
     match target {
@@ -119,6 +128,13 @@ mod tests {
             .filter(|(_, disabled)| !disabled)
             .map(|(target, _)| target)
             .collect()
+    }
+
+    #[test]
+    fn typed_format_names_are_understood() {
+        assert_eq!(canonical(" .JPEG").as_deref(), Some("jpg"));
+        assert_eq!(canonical("docx").as_deref(), Some("docx"), "only ever a target");
+        assert_eq!(canonical("banana"), None);
     }
 
     #[test]

@@ -378,9 +378,16 @@ async function drawGeneral() {
   document.querySelectorAll('input[name="quality"]').forEach((radio) => {
     radio.checked = Number(radio.value) === settings.quality;
   });
+  $("mcp-command").value = `claude mcp add --scope user corolla -- "${await invoke("program_path")}" --mcp`;
+  $("copy-mcp").textContent = "Copy";
   $("reset").textContent = "Reset everything";
   resetArmed = false;
 }
+
+$("copy-mcp").addEventListener("click", () => {
+  $("mcp-command").select();
+  $("copy-mcp").textContent = document.execCommand("copy") ? "Copied" : "Press Ctrl+C";
+});
 
 $("enabled").addEventListener("change", () => store({ ...settings, enabled: $("enabled").checked }));
 
