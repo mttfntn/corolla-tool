@@ -35,6 +35,11 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
   `phase`.
 - `tools.rs`: circles per drag (conversions from `formats.json`, `CMPRSS`, `RSZ`, `ICO`, `PDF`,
   presets), ordered/hidden per Settings.
+- `wheel.rs` after the drop: `on_pointer` (every gesture poll) lets clicks reach the window only
+  over the stop button (`busy`) or the pinned `INFO` panel (`Phase::Info`), and handles Esc.
+- `mcp.rs`: `corolla --mcp`, an MCP server over stdio, hand-written JSON-RPC, no Tauri. Calls
+  `engines::convert` directly, not the queue. Nothing else may print to stdout; child processes
+  need `stdin(Stdio::null())`, or they inherit the protocol's input.
 - `queue.rs`: workers (cores − 1, 1..8) → `engines::convert`.
 - `engines/mod.rs`: `Tools::locate` (bundled dir, then PATH, then on macOS
   `/opt/homebrew/bin` and `/usr/local/bin`, then known install paths); `ffmpeg_encoders`
@@ -45,7 +50,7 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
   `native_process`), `media.rs` (FFmpeg), `pdf*.rs` (PDFium, own writer), `archives.rs`
   (7-Zip, `rar`), `mesh3d.rs` (Assimp or Blender; `has_geometry` rejects empty models),
   `step.rs` (Mayo on Windows, FreeCAD on macOS, then Assimp), `fonts.rs` (own WOFF/WOFF2,
-  FontForge for TTF↔OTF), `subtitles.rs`, `textpages.rs`, `docx.rs`.
+  FontForge for TTF↔OTF), `inspect.rs` (ffprobe, for `INFO` and MCP), `subtitles.rs`, `textpages.rs`, `docx.rs`.
 - Front end: `src/wheel*.js` draws the wheel from events; `src/settings.js` calls the Tauri
   commands in `settings.rs` (`get_settings`, `save_settings`, `catalog`, `ring_for`, …).
 
@@ -102,6 +107,8 @@ Unit tests need `src-tauri/binaries/<os>` to exist (empty is fine): the bundle c
   FreeCAD on macOS.
 
 Since then, 0.3.1: 123 unit tests; the wheel's hover tried by hand on a Retina Mac.
+0.4.0, on Windows only: 135 unit and 23 engine tests; `INFO`, the stop button and Esc tried with
+real drags; the MCP server with a test client. On macOS, 0.4.0 is neither built nor tried.
 
 ## Release checklist
 
